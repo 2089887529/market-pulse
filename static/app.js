@@ -127,7 +127,8 @@ function renderTable() {
   $("rows").innerHTML = rows.map(row => {
     const tone = row.tone || "—", heat = /热/.test(tone) ? "hot" : /冷/.test(tone) ? "cold" : "";
     const color = {hot:"#da9556",cold:"#6badad","":"#8ca98f"}[heat];
-    return `<tr><td><a target="_blank" rel="noreferrer" href="${escapeHtml(row.url)}">${escapeHtml(row.name)} ↗</a><small>${escapeHtml(row.code)}</small></td>
+    const detailUrl = row.category === "us" ? "/sources/xueqiu#" + encodeURIComponent(row.code) : row.url;
+    return `<tr><td><a target="_blank" rel="noreferrer" href="${escapeHtml(detailUrl)}">${escapeHtml(row.name)} ↗</a><small>${escapeHtml(row.code)}</small></td>
       <td>${row.pe?.toFixed(2) ?? "—"}</td><td><span class="meter"><i style="--accent:${color};width:${row.peRank ?? 0}%"></i></span>${pct(row.peRank)}</td>
       <td>${pct(row.pbRank)}</td><td>${pct(row.psRank)}</td><td><span class="tone ${heat}">${escapeHtml(tone)}</span></td><td>${escapeHtml(row.date || "—")}</td></tr>`;
   }).join("");

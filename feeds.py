@@ -78,8 +78,11 @@ def valuations():
     return {"rows": table.rows}
 
 
+XUEQIU_API = "https://danjuanfunds.com/djapi/index_eva/dj"
+
+
 def us_valuations():
-    payload = json.loads(fetch("https://danjuanfunds.com/djapi/index_eva/dj"))
+    payload = json.loads(fetch(XUEQIU_API))
     if payload.get("result_code") != 0:
         raise ValueError("US index valuations unavailable")
     entries = {row["index_code"]: row for row in payload["data"]["items"]}
