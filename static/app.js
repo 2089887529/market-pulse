@@ -4,7 +4,7 @@ const assets = [
   ["sp500", "标普 500", "SPX", "Yahoo Finance", "https://finance.yahoo.com/quote/%5EGSPC/"],
   ["pearl", "PeARL 珍珠币", "PEARL/USD", "Kraken", "https://pro.kraken.com/app/trade/pearl-usd"],
 ];
-const categories = {all:"全部", broad:"宽基", industry_theme:"行业主题", hong_kong:"港股", style_strategy:"风格策略"};
+const categories = {all:"全部", us:"美股", broad:"宽基", industry_theme:"行业主题", hong_kong:"港股", style_strategy:"风格策略"};
 const columns = {name:"指数", pe:"PE", peRank:"PE 分位", pbRank:"PB 分位", psRank:"PS 分位", tone:"PE 温度", date:"数据日"};
 const temperatures = ["极冷", "偏冷", "正常", "偏热", "极热"];
 const benchmarks = [["000300","沪深300"], ["000905","中证500"], ["000852","中证1000"]];
@@ -41,7 +41,7 @@ function renderDomestic() {
   }).join("");
 }
 function sourceWarnings() {
-  const feeds = [...assets.map(([id,name]) => [id,name]), ["valuations","中港指数估值"]];
+  const feeds = [...assets.map(([id,name]) => [id,name]), ["valuations","中港指数估值"], ["usValuations","美股指数估值"]];
   const messages = [];
   for (const [id,name] of feeds) {
     const item = snapshot[id];
@@ -113,13 +113,17 @@ function sortRows(rows) {
   });
 }
 function renderTable() {
-  const item = snapshot.valuations, all = item?.data?.rows ?? [];
-  const query = $("search").value.trim().toLowerCase();
+  const regionalFeeds = [["中港",snapshot.valuations], ["美股",snapshot.usValuations]];
+  const all = regionalFeeds.flatMap(([,feed]) => feed?.data?.rows ?? []);
+  const query = $("search").value.replace(/\s+/g,"").toLowerCase();
   const rows = all.filter(row => (selected === "all" || row.category === selected) &&
-    (row.name + row.code).toLowerCase().includes(query));
+    (row.name + row.code).replace(/\s+/g,"").toLowerCase().includes(query));
   sortRows(rows);
-  $("table-state").textContent = all.length ? `${rows.length} / ${all.length} 个指数 · ${item.status === "ok" ? "采集" : "上游暂不可用，显示缓存"} ${stamp(item.fetched)}` :
-    item?.status === "unavailable" ? "估值暂不可用，服务器将自动重试。" : "正在读取估值…";
+  const feedTimes = regionalFeeds.map(([label,feed]) => {
+    if (feed?.fetched) return label + (feed.status === "cached" ? "缓存 " : "采集 ") + stamp(feed.fetched);
+    return label + (feed?.status === "unavailable" ? "暂不可用" : "读取中");
+  });
+  $("table-state").textContent = [`${rows.length} / ${all.length} 个指数`, ...feedTimes].join(" · ");
   $("rows").innerHTML = rows.map(row => {
     const tone = row.tone || "—", heat = /热/.test(tone) ? "hot" : /冷/.test(tone) ? "cold" : "";
     const color = {hot:"#da9556",cold:"#6badad","":"#8ca98f"}[heat];

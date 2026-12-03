@@ -78,6 +78,30 @@ def valuations():
     return {"rows": table.rows}
 
 
+def us_valuations():
+    payload = json.loads(fetch("https://danjuanfunds.com/djapi/index_eva/dj"))
+    if payload.get("result_code") != 0:
+        raise ValueError("US index valuations unavailable")
+    entries = {row["index_code"]: row for row in payload["data"]["items"]}
+    rows = []
+    for code, name in [("SP500", "标普 500"), ("NDX", "纳斯达克 100")]:
+        entry = entries[code]
+        pe = number(entry.get("pe"))
+        pe_rank = number(entry.get("pe_percentile"))
+        pb_rank = number(entry.get("pb_percentile"))
+        if pe is None or pe <= 0 or not all(v is not None and 0 <= v <= 1 for v in (pe_rank, pb_rank)):
+            raise ValueError("Incomplete US index valuation")
+        # The feed timestamps its observation at midnight in China.
+        day = datetime.fromtimestamp(entry["ts"] / 1000, timezone(timedelta(hours=8))).date()
+        thresholds = [(0.10, "极冷"), (0.30, "偏冷"), (0.70, "正常"), (0.90, "偏热")]
+        tone = next((label for limit, label in thresholds if pe_rank < limit), "极热")
+        rows.append({"code": code, "name": name, "category": "us", "date": day.isoformat(),
+                     "pe": pe, "peRank": pe_rank * 100, "pbRank": pb_rank * 100,
+                     "psRank": None, "tone": tone,
+                     "url": "https://danjuanfunds.com/djapi/index_eva/detail/" + code})
+    return {"rows": rows}
+
+
 def price_metrics(points, window):
     points = points[-window:]
     if len(points) < 2:
@@ -115,4 +139,5 @@ def pearl():
 FEEDS = {"nasdaq": (lambda: index("^IXIC"), timedelta(minutes=15)),
          "sp500": (lambda: index("^GSPC"), timedelta(minutes=15)),
          "pearl": (pearl, timedelta(minutes=5)),
-         "valuations": (valuations, timedelta(hours=3))}
+         "valuations": (valuations, timedelta(hours=3)),
+         "usValuations": (us_valuations, timedelta(hours=6))}
