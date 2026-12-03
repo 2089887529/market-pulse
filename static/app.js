@@ -5,6 +5,9 @@ const assets = [
   ["pearl", "PeARL 珍珠币", "PEARL/USD", "Kraken", "https://pro.kraken.com/app/trade/pearl-usd"],
 ];
 const categories = {all:"全部", broad:"宽基", industry_theme:"行业主题", hong_kong:"港股", style_strategy:"风格策略"};
+const columns = {name:"指数", pe:"PE", peRank:"PE 分位", pbRank:"PB 分位", psRank:"PS 分位", tone:"PE 温度", date:"数据日"};
+const temperatures = ["极冷", "偏冷", "正常", "偏热", "极热"];
+const benchmarks = [["000300","沪深300"], ["000905","中证500"], ["000852","中证1000"]];
 let selected = "all";
 let snapshot = {};
 let busy = false;
@@ -20,6 +23,35 @@ function chart(values, id) {
   return `<svg class="spark" role="img" aria-label="最近 ${values.length} 个日线价格点" viewBox="0 0 302 54" preserveAspectRatio="none">
     <defs><linearGradient id="${id}-fill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="currentColor" stop-opacity=".25"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
     <polygon points="2,54 ${line} ${x},54" fill="url(#${id}-fill)"/><polyline points="${line}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/><circle cx="${x}" cy="${y}" r="2.6" fill="currentColor"/></svg>`;
+}
+function renderDomestic() {
+  const item = snapshot.valuations;
+  const rows = item?.data?.rows;
+  $("benchmarks").innerHTML = benchmarks.map(([code,name]) => {
+    const row = rows?.find(row => row.code === code);
+    if (!row) {
+      const message = rows ? "本期缺少数据" : item?.status === "unavailable" ? "采集失败" : "等待数据";
+      return `<div class="benchmark"><b>${name}</b><small>${message}</small></div>`;
+    }
+    const tone = row.tone ?? "—";
+    const heat = /热/.test(tone) ? "hot" : /冷/.test(tone) ? "cold" : "";
+    return `<div class="benchmark"><a href="${escapeHtml(row.url)}" rel="noreferrer" target="_blank">${name} ↗</a>
+      <div><strong>${pct(row.peRank)}</strong> <span class="tone ${heat}">${escapeHtml(tone)}</span></div>
+      <small>${escapeHtml(row.date)}${item.status === "cached" ? " · 缓存" : ""}</small></div>`;
+  }).join("");
+}
+function sourceWarnings() {
+  const feeds = [...assets.map(([id,name]) => [id,name]), ["valuations","中港指数估值"]];
+  const messages = [];
+  for (const [id,name] of feeds) {
+    const item = snapshot[id];
+    if (item?.status === "unavailable") messages.push(`${name}采集失败，暂无数据，将自动重试。`);
+    if (item?.status === "cached") {
+      const reason = item.failedAt ? "更新失败" : "正在更新";
+      messages.push(`${name}${reason}，显示 ${stamp(item.fetched)} 的缓存。`);
+    }
+  }
+  return messages.join(" ");
 }
 function renderQuotes() {
   $("quotes").innerHTML = assets.map(([id,name,ticker,source,url]) => {
@@ -37,16 +69,55 @@ function renderQuotes() {
       <div class="q-foot"><span>${escapeHtml(data.date)} · <a target="_blank" rel="noreferrer" href="${url}">${source} ↗</a></span><span>${item.status === "ok" ? "采集" : "缓存"} ${stamp(item.fetched)}</span></div></article>`;
   }).join("");
 }
+function setupSorting() {
+  const header = $("columns"), select = $("order");
+  for (const [key,label] of Object.entries(columns)) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    cell.dataset.key = key;
+    button.addEventListener("click", () => {
+      const [current,direction] = select.value.split(":");
+      const ascending = current === key ? direction === "desc" : key === "name";
+      select.value = key + (ascending ? ":asc" : ":desc");
+      renderTable();
+    });
+    cell.append(button);
+    header.append(cell);
+    for (const [direction,text] of [["desc","降序"],["asc","升序"]]) {
+      select.add(new Option(`${label} · ${text}`, `${key}:${direction}`));
+    }
+  }
+}
+function sortValue(row, key) {
+  if (key === "tone") {
+    const rank = temperatures.indexOf(row.tone);
+    return rank < 0 ? null : rank;
+  }
+  return row[key] === "" ? null : row[key];
+}
+function sortRows(rows) {
+  const [key, direction] = $("order").value.split(":");
+  for (const th of $("columns").children) {
+    if (th.dataset.key === key) th.setAttribute("aria-sort", direction === "asc" ? "ascending" : "descending");
+    else th.removeAttribute("aria-sort");
+  }
+  if (key === "source") return;
+  rows.sort((left,right) => {
+    const a = sortValue(left,key), b = sortValue(right,key);
+    if (a == null || b == null) return Number(a == null) - Number(b == null);
+    const delta = typeof a === "string" ? a.localeCompare(b,"zh-CN",{numeric:true}) : a - b;
+    return direction === "asc" ? delta : -delta;
+  });
+}
 function renderTable() {
   const item = snapshot.valuations, all = item?.data?.rows ?? [];
   const query = $("search").value.trim().toLowerCase();
   const rows = all.filter(row => (selected === "all" || row.category === selected) &&
     (row.name + row.code).toLowerCase().includes(query));
-  const order = $("order").value;
-  if (order !== "source") rows.sort((a,b) => {
-    if (a.peRank == null || b.peRank == null) return Number(a.peRank == null) - Number(b.peRank == null);
-    return order === "high" ? b.peRank - a.peRank : a.peRank - b.peRank;
-  });
+  sortRows(rows);
   $("table-state").textContent = all.length ? `${rows.length} / ${all.length} 个指数 · ${item.status === "ok" ? "采集" : "上游暂不可用，显示缓存"} ${stamp(item.fetched)}` :
     item?.status === "unavailable" ? "估值暂不可用，服务器将自动重试。" : "正在读取估值…";
   $("rows").innerHTML = rows.map(row => {
@@ -66,11 +137,14 @@ async function refresh() {
     const response = await fetch("/api/market", {cache:"no-store",signal:AbortSignal.timeout(12000)});
     if (!response.ok) throw Error("HTTP " + response.status);
     snapshot = await response.json();
+    renderDomestic();
     renderQuotes();
     renderTable();
-    $("notice").textContent = "";
+    $("notice").textContent = sourceWarnings();
   } catch {
-    $("notice").textContent = "暂时无法连接行情服务，请稍后刷新。";
+    const hasData = Object.values(snapshot).some(item => item?.data);
+    $("notice").textContent = (hasData ? "行情服务读取失败，保留上次显示的数据。" : "行情服务读取失败，尚未取得数据。") +
+      "页面每分钟重试，也可点击「刷新数据」。";
   } finally {
     busy = false;
     $("refresh").disabled = false;
@@ -89,6 +163,9 @@ $("today").textContent = new Date().toLocaleDateString("zh-CN",{year:"numeric",m
 $("search").addEventListener("input",renderTable);
 $("order").addEventListener("change",renderTable);
 $("refresh").addEventListener("click",refresh);
+setupSorting();
+renderDomestic();
 renderQuotes();
+renderTable();
 refresh();
 setInterval(refresh, 60000);

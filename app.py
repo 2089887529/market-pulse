@@ -46,7 +46,8 @@ def refresh(key, source, interval):
             logging.warning("Refresh failed for %s (%s)", key, type(error).__name__)
             with lock:
                 item = snapshot.get(key, {})
-                snapshot[key] = {**item, "status": "cached" if "data" in item else "unavailable"}
+                snapshot[key] = {**item, "status": "cached" if "data" in item else "unavailable",
+                                 "failedAt": now()}
             failures += 1
             delay = min(interval.total_seconds(), 60 * 2 ** min(failures - 1, 5))
         threading.Event().wait(delay)
